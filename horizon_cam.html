@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#000000" />
+  <link rel="manifest" href="./manifest.json" />
+  <title>Horizon Cam — Offline TXT</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      background: #000;
+      color: #f2f2f7;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    /* ---------- Podgląd kamery: 3/4 ekranu ---------- */
+    .cam-box {
+      position: relative;
+      flex: 3 1 0;
+      min-height: 0;
+      background: #000;
+      overflow: hidden;
+      border-radius: 0 0 22px 22px;
+    }
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .topbar {
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      padding: calc(env(safe-area-inset-top, 0px) + 8px) 12px 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .pill {
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: rgba(28, 28, 30, 0.55);
+      -webkit-backdrop-filter: blur(14px) saturate(160%);
+      backdrop-filter: blur(14px) saturate(160%);
+      color: #f2f2f7;
+      white-space: nowrap;
+    }
+    .pills { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+
+    .hud {
+      position: absolute;
+      left: 12px;
+      bottom: 12px;
+      background: rgba(28, 28, 30, 0.55);
+      -webkit-backdrop-filter: blur(14px) saturate(160%);
+      backdrop-filter: blur(14px) saturate(160%);
+      padding: 8px 12px;
+      border-radius: 14px;
+      font-size: 14px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.35;
+    }
+    .debug-line {
+      font-size: 11px;
+      font-weight: 400;
+      color: #aeaeb2;
+      margin-top: 2px;
+    }
+
+    .crosshair {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 36px;
+      height: 36px;
+      transform: translate(-50%, -50%);
+      border: 2px solid #ffd60a;
+      border-radius: 50%;
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
+      pointer-events: none;
+    }
+    .crosshair::before,
+    .crosshair::after {
+      content: "";
+      position: absolute;
+      background: #ffd60a;
+    }
+    .crosshair::before {
+      left: 50%;
+      top: -8px;
+      width: 2px;
+      height: 52px;
+      transform: translateX(-50%);
+    }
+    .crosshair::after {
+      top: 50%;
+      left: -8px;
+      height: 2px;
+      width: 52px;
+      transform: translateY(-50%);
+    }
+
+    /* ---------- Panel ikon: 1/4 ekranu ---------- */
+    .panel {
+      flex: 1 1 0;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px 10px calc(env(safe-area-inset-bottom, 0px) + 8px);
+    }
+    .dock {
+      width: 100%;
+      max-width: 460px;
+      display: grid;
+      grid-template-columns: 1fr 1fr 1.35fr 1fr 1fr;
+      align-items: center;
+      justify-items: center;
+      gap: 4px;
+    }
+
+    .ico {
+      appearance: none;
+      -webkit-appearance: none;
+      border: 0;
+      background: none;
+      color: #f2f2f7;
+      padding: 0;
+      font: inherit;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .ico .tile {
+      width: clamp(48px, 14vw, 62px);
+      aspect-ratio: 1;
+      border-radius: 28%;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(180deg, #48484a, #2c2c2e);
+      box-shadow: inset 0 0.5px 0 rgba(255,255,255,0.18), 0 1px 2px rgba(0,0,0,0.5);
+      transition: transform 0.12s ease, filter 0.12s ease;
+    }
+    .ico:active .tile { transform: scale(0.88); filter: brightness(1.2); }
+    .ico svg {
+      width: 52%;
+      height: 52%;
+      fill: none;
+      stroke: #fff;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .ico .lbl {
+      font-size: 11px;
+      color: #aeaeb2;
+      line-height: 1;
+    }
+    .t-blue   { background: linear-gradient(180deg, #4fa0ff, #0a74f0); }
+    .t-green  { background: linear-gradient(180deg, #4cd964, #26a944); }
+    .t-orange { background: linear-gradient(180deg, #ffb340, #ff9500); }
+    .t-red    { background: linear-gradient(180deg, #ff6961, #e0352b); }
+
+    /* spust */
+    .shutter {
+      width: clamp(68px, 20vw, 86px);
+      aspect-ratio: 1;
+      border-radius: 50%;
+      border: 4px solid #fff;
+      display: grid;
+      place-items: center;
+      transition: transform 0.12s ease;
+    }
+    .shutter::after {
+      content: "";
+      width: 78%;
+      height: 78%;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.12s ease, background 0.12s ease;
+    }
+    .ico:active .shutter { transform: scale(0.94); }
+    .ico:active .shutter::after { transform: scale(0.88); background: #d1d1d6; }
+
+    /* ikona trybu: pion / poziom */
+    #modeIcon .m-land { display: none; }
+    #modeIcon[data-mode="landscape"] .m-land { display: inline; }
+    #modeIcon[data-mode="landscape"] .m-port { display: none; }
+
+    #holdMode { display: none; }
+
+    /* ---------- Arkusz z podglądem TXT ---------- */
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+      z-index: 10;
+    }
+    .sheet {
+      position: fixed;
+      left: 0; right: 0; bottom: 0;
+      z-index: 11;
+      background: rgba(28, 28, 30, 0.92);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      backdrop-filter: blur(24px) saturate(180%);
+      border-radius: 20px 20px 0 0;
+      padding: 8px 14px calc(env(safe-area-inset-bottom, 0px) + 14px);
+      transform: translateY(105%);
+      transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+      max-width: 560px;
+      margin: 0 auto;
+    }
+    body.sheet-open .backdrop { opacity: 1; pointer-events: auto; }
+    body.sheet-open .sheet { transform: translateY(0); }
+    .grabber {
+      width: 38px;
+      height: 5px;
+      border-radius: 3px;
+      background: #636366;
+      margin: 0 auto 10px;
+    }
+    .sheet-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      color: #aeaeb2;
+      margin-bottom: 8px;
+    }
+    .sheet-actions {
+      display: flex;
+      justify-content: space-around;
+      margin-top: 14px;
+    }
+    pre {
+      margin: 0;
+      padding: 10px 12px;
+      background: rgba(0, 0, 0, 0.45);
+      border-radius: 12px;
+      color: #d1d1d6;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      min-height: 110px;
+      max-height: 32vh;
+      overflow: auto;
+      -webkit-user-select: text;
+      user-select: text;
+    }
+
+    @media (orientation: landscape) and (max-height: 500px) {
+      body { flex-direction: row; }
+      .cam-box { flex: 3 1 0; border-radius: 0 22px 22px 0; }
+      .panel { flex: 1 1 0; padding: 8px; }
+      .dock { grid-template-columns: 1fr 1fr; grid-auto-rows: auto; row-gap: 6px; }
+      .dock .shutter-wrap { grid-column: span 2; order: -1; }
+      .ico .tile { width: 44px; }
+      .ico .lbl { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="cam-box">
+    <video id="cam" autoplay playsinline muted></video>
+    <div class="crosshair"></div>
+
+    <div class="topbar">
+      <span class="pill" id="magBadge">MagDec: 0.0°</span>
+      <div class="pills">
+        <span class="pill" id="offlineStatus">Sprawdzanie offline...</span>
+      </div>
+    </div>
+
+    <div class="hud" id="hud">
+      Az: --.-° | Alt: --.-° | Punktów: 0
+      <div class="debug-line" id="debug">Sensory: brak odczytów (0)</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="dock">
+
+      <button class="ico" id="btnStart" aria-label="Start kamery i czujników">
+        <span class="tile t-blue">
+          <svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M7 6.6a7.5 7.5 0 1 0 10 0"/></svg>
+        </span>
+        <span class="lbl">Start</span>
+      </button>
+
+      <button class="ico" id="btnMode" aria-label="Zmień tryb trzymania telefonu">
+        <span class="tile t-orange">
+          <svg id="modeIcon" viewBox="0 0 24 24" data-mode="landscape">
+            <g class="m-port"><rect x="7.5" y="3" width="9" height="18" rx="2.2"/><path d="M11 18h2"/></g>
+            <g class="m-land"><rect x="3" y="7.5" width="18" height="9" rx="2.2"/><path d="M18 11v2"/></g>
+          </svg>
+        </span>
+        <span class="lbl" id="modeLbl">Poziom</span>
+      </button>
+
+      <button class="ico shutter-wrap" id="btnCapture" aria-label="Zapisz punkt">
+        <span class="shutter"></span>
+      </button>
+
+      <button class="ico" id="btnUndo" aria-label="Cofnij ostatni">
+        <span class="tile">
+          <svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+        </span>
+        <span class="lbl">Cofnij</span>
+      </button>
+
+      <button class="ico" id="btnList" aria-label="Pokaż listę punktów">
+        <span class="tile t-green">
+          <svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="2.6"/></svg>
+        </span>
+        <span class="lbl">Lista</span>
+      </button>
+
+    </div>
+  </div>
+
+  <div class="backdrop" id="backdrop"></div>
+  <div class="sheet" id="sheet" role="dialog" aria-label="Podgląd eksportu">
+    <div class="grabber" id="grabber"></div>
+    <div class="sheet-title">
+      <span>Podgląd eksportu (autozapis offline)</span>
+    </div>
+    <pre id="output"># Az El</pre>
+    <div class="sheet-actions">
+      <button class="ico" id="btnDownload" aria-label="Pobierz horizon.txt">
+        <span class="tile t-blue">
+          <svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7.5 11.5 4.5 4.5 4.5-4.5"/><path d="M5 20h14"/></svg>
+        </span>
+        <span class="lbl">Pobierz</span>
+      </button>
+      <button class="ico" id="btnCopy" aria-label="Kopiuj TXT">
+        <span class="tile">
+          <svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></svg>
+        </span>
+        <span class="lbl">Kopiuj</span>
+      </button>
+      <button class="ico" id="btnClearAll" aria-label="Wyczyść listę">
+        <span class="tile t-red">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="m6.5 7 1 13h9l1-13"/><path d="M10 11v5M14 11v5"/></svg>
+        </span>
+        <span class="lbl">Wyczyść</span>
+      </button>
+    </div>
+  </div>
+
+  <select id="holdMode" aria-label="Tryb trzymania telefonu">
+    <option value="landscape">Tryb: Poziom (celownik)</option>
+    <option value="portrait">Tryb: Pion</option>
+  </select>
+
+  <script>
+    const STORAGE_KEY = "horizon_cam_points_v1";
+    const params = new URLSearchParams(location.search);
+    const magDec = parseFloat(params.get("magdec") || "0");
+    const validMagDec = Number.isFinite(magDec) ? magDec : 0;
+    document.getElementById("magBadge").textContent = `MagDec: ${validMagDec.toFixed(1)}°`;
+
+    const videoEl = document.getElementById("cam");
+    const hudEl = document.getElementById("hud");
+    const debugEl = document.getElementById("debug");
+    const outputEl = document.getElementById("output");
+    const holdModeEl = document.getElementById("holdMode");
+    const offlineStatusEl = document.getElementById("offlineStatus");
+
+    let currentAz = 0;
+    let currentAlt = 0;
+    let sensorEvents = 0;
+    let lastRaw = "-";
+    let points = [];
+
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      if (Array.isArray(saved)) points = saved;
+    } catch {
+      points = [];
+    }
+
+    function savePoints() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(points));
+      } catch {}
+    }
+
+    function formatTxt() {
+      const rows = ["# Az El"];
+      for (const p of points) {
+        rows.push(`${p.az.toFixed(2)} ${p.alt.toFixed(2)}`);
+      }
+      return rows.join("\n") + "\n";
+    }
+
+    function refreshView() {
+      hudEl.firstChild.textContent =
+        `Az: ${currentAz.toFixed(1)}° | Alt: ${currentAlt.toFixed(1)}° | Punktów: ${points.length}`;
+      debugEl.textContent = `Odczyty: ${sensorEvents} | ${lastRaw}`;
+      outputEl.textContent = formatTxt().trimEnd();
+    }
+
+    function computeAlt(beta, gamma) {
+      if (typeof beta !== "number" && typeof gamma !== "number") {
+        return currentAlt;
+      }
+      const b = typeof beta === "number" ? beta : 0;
+      const g = typeof gamma === "number" ? gamma : 0;
+      let alt = holdModeEl.value === "landscape" ? (90 - Math.abs(g)) : (b - 90);
+      return Math.max(-90, Math.min(90, alt));
+    }
+
+    function onDeviceOrientation(event) {
+      sensorEvents += 1;
+
+      let heading = null;
+      if (typeof event.webkitCompassHeading === "number" && Number.isFinite(event.webkitCompassHeading)) {
+        heading = event.webkitCompassHeading;
+      } else if (typeof event.alpha === "number" && Number.isFinite(event.alpha)) {
+        heading = (360 - event.alpha) % 360;
+      }
+
+      if (heading !== null) {
+        currentAz = (((heading + validMagDec) % 360) + 360) % 360;
+      }
+
+      currentAlt = computeAlt(event.beta, event.gamma);
+
+      const a = typeof event.alpha === "number" ? event.alpha.toFixed(0) : "null";
+      const b = typeof event.beta === "number" ? event.beta.toFixed(0) : "null";
+      const g = typeof event.gamma === "number" ? event.gamma.toFixed(0) : "null";
+      const w = typeof event.webkitCompassHeading === "number" ? event.webkitCompassHeading.toFixed(0) : "null";
+      lastRaw = `a:${a} b:${b} g:${g} w:${w}`;
+
+      refreshView();
+    }
+
+    document.getElementById("btnStart").addEventListener("click", async () => {
+      if (
+        typeof DeviceOrientationEvent !== "undefined" &&
+        typeof DeviceOrientationEvent.requestPermission === "function"
+      ) {
+        try {
+          const permission = await DeviceOrientationEvent.requestPermission();
+          if (permission !== "granted") {
+            alert("Brak zgody na odczyt czujników orientacji.");
+            return;
+          }
+        } catch (err) {
+          alert("Błąd uprawnień czujników: " + err.message);
+          return;
+        }
+      }
+
+      window.removeEventListener("deviceorientation", onDeviceOrientation, true);
+      window.removeEventListener("deviceorientationabsolute", onDeviceOrientation, true);
+      window.addEventListener("deviceorientation", onDeviceOrientation, true);
+      window.addEventListener("deviceorientationabsolute", onDeviceOrientation, true);
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+          audio: false
+        });
+        videoEl.srcObject = stream;
+      } catch (err) {
+        alert("Nie udało się uruchomić kamery: " + err.message);
+      }
+    });
+
+    document.getElementById("btnCapture").addEventListener("click", () => {
+      points.push({
+        az: Number(currentAz.toFixed(2)),
+        alt: Number(currentAlt.toFixed(2))
+      });
+      savePoints();
+      refreshView();
+      if (navigator.vibrate) navigator.vibrate(15);
+    });
+
+    document.getElementById("btnUndo").addEventListener("click", () => {
+      points.pop();
+      savePoints();
+      refreshView();
+    });
+
+    document.getElementById("btnClearAll").addEventListener("click", (e) => {
+      e.preventDefault();
+      if (confirm("Usunąć wszystkie zapisane punkty?")) {
+        points = [];
+        savePoints();
+        refreshView();
+      }
+    });
+
+    document.getElementById("btnDownload").addEventListener("click", () => {
+      const blob = new Blob([formatTxt()], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "horizon.txt";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById("btnCopy").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(formatTxt());
+        alert("Skopiowano profil TXT do schowka.");
+      } catch {
+        alert("Nie udało się automatycznie skopiować — zaznacz tekst na dole.");
+      }
+    });
+
+    // ---------- tylko interfejs ----------
+    const modeIconEl = document.getElementById("modeIcon");
+    const modeLblEl = document.getElementById("modeLbl");
+
+    function syncModeUi() {
+      modeIconEl.setAttribute("data-mode", holdModeEl.value);
+      modeLblEl.textContent = holdModeEl.value === "landscape" ? "Poziom" : "Pion";
+    }
+
+    document.getElementById("btnMode").addEventListener("click", () => {
+      holdModeEl.value = holdModeEl.value === "landscape" ? "portrait" : "landscape";
+      syncModeUi();
+    });
+
+    function setSheet(open) {
+      document.body.classList.toggle("sheet-open", open);
+    }
+    document.getElementById("btnList").addEventListener("click", () => setSheet(true));
+    document.getElementById("backdrop").addEventListener("click", () => setSheet(false));
+    document.getElementById("grabber").addEventListener("click", () => setSheet(false));
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js")
+        .then(() => {
+          offlineStatusEl.textContent = "Gotowe offline";
+          offlineStatusEl.style.color = "#4cd964";
+        })
+        .catch(() => {
+          offlineStatusEl.textContent = "Tylko online";
+        });
+    } else {
+      offlineStatusEl.textContent = "Brak SW";
+    }
+
+    syncModeUi();
+    refreshView();
+  </script>
+</body>
+</html>
